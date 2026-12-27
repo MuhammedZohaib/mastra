@@ -2043,6 +2043,18 @@ type ParallelStepCheck<TStep, TState, TPrevSchema, TEngineType, TRequestContext>
       >
     : `Error: Expected Step with state schema that is a subset of workflow state`;
 
+function assertUniqueParallelStepIds(workflowId: string, stepIds: readonly string[]): void {
+  const seenIds = new Set<string>();
+  for (const stepId of stepIds) {
+    if (seenIds.has(stepId)) {
+      throw new Error(
+        `Workflow "${workflowId}" declares duplicate step id "${stepId}" in .parallel(). Every branch in a .parallel() block must have a unique step id.`,
+      );
+    }
+    seenIds.add(stepId);
+  }
+}
+
 export class Workflow<
   TEngineType = DefaultEngineType,
   TSteps extends Step<string, any, any, any, any, any, TEngineType, any>[] = Step<
@@ -3132,6 +3144,10 @@ export class Workflow<
     },
     options?: StepFlowEntryOptions,
   ) {
+    assertUniqueParallelStepIds(
+      this.id,
+      steps.map(step => step.id),
+    );
     const entryOptionFields = toEntryOptionFields(options);
     this.stepFlow.push({
       type: 'parallel',
@@ -3428,6 +3444,14 @@ export class Workflow<
    * @returns A built workflow instance ready for execution
    */
   commit() {
+    for (const entry of this.stepFlow) {
+      if (entry.type === 'parallel') {
+        assertUniqueParallelStepIds(
+          this.id,
+          entry.steps.map(step => getSingleStepEntryId(step)),
+        );
+      }
+    }
     this.executionGraph = this.buildExecutionGraph();
     this.committed = true;
     return this as unknown as Workflow<
